@@ -1,3 +1,2 @@
-
 [pulp]
-sdk_path = "/Users/danielraffel/Code/pulp-sdk-stage-20261027"
+# The SDK is resolved from PULP_SDK / Pulp_DIR; no machine-local path is pinned.

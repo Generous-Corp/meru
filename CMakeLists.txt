@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Beadsy VERSION 1.1.2 LANGUAGES CXX)
+project(Beadsy VERSION 1.1.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -247,7 +247,7 @@ set(_beadsy_metadata
     PLUGIN_NAME     "Meru"
     BUNDLE_ID       "com.independent-audio.beadsy"
     MANUFACTURER    "Independent Audio"
-    VERSION         "1.1.2"
+    VERSION         "1.1.3"
     CATEGORY        Instrument
     ACCEPTS_MIDI
     PLUGIN_CODE     "Bead"
@@ -312,7 +312,7 @@ set(_beadsy_fx_metadata
     PLUGIN_NAME     "Meru FX"
     BUNDLE_ID       "com.independent-audio.beadsy-fx"
     MANUFACTURER    "Independent Audio"
-    VERSION         "1.1.2"
+    VERSION         "1.1.3"
     CATEGORY        Effect
     ACCEPTS_MIDI
     PLUGIN_CODE     "BdFX"
