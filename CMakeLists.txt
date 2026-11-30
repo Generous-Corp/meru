@@ -222,7 +222,9 @@ if(TARGET Pulp::view)
             Pulp::format Pulp::view Catch2::Catch2WithMain beadsy_beads_dsp)
         target_include_directories(Beadsy-modulation-ui-test PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
-        target_compile_definitions(Beadsy-modulation-ui-test PRIVATE BEADSY_NATIVE_EDITOR=1)
+        # The product plug-ins build with BEADSY_LAB_VARIANT, so test that editor.
+        target_compile_definitions(Beadsy-modulation-ui-test PRIVATE
+            BEADSY_NATIVE_EDITOR=1 BEADSY_LAB_VARIANT=1)
         catch_discover_tests(Beadsy-modulation-ui-test)
     endif()
 else()

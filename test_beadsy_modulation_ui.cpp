@@ -69,3 +69,19 @@ TEST_CASE("Beadsy shipping editor keeps modulation focused and renders its menu"
   REQUIRE_FALSE(menu->items()[row("All targets…")].checked);
   capture("beadsy-pitch-focused.png");
 }
+
+#if !defined(BEADSY_SHOW_ROUTING_CONTROLS)
+TEST_CASE("Beadsy shipping editor leaves host routing to the host") {
+  beadsy::test::EditorRig rig;
+  auto *native = dynamic_cast<beadsy::BeadsyEditor *>(rig.editor.get());
+  REQUIRE(native != nullptr);
+  native->set_bounds({0, 0, 350, 558});
+  native->layout_children();
+  REQUIRE(native->source_mode_control() != nullptr);
+  CHECK_FALSE(native->source_mode_control()->visible());
+  REQUIRE(native->audio_route_picker() != nullptr);
+  REQUIRE(native->audio_route_picker_right() != nullptr);
+  CHECK_FALSE(native->audio_route_picker()->visible());
+  CHECK_FALSE(native->audio_route_picker_right()->visible());
+}
+#endif
