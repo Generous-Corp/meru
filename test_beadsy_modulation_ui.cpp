@@ -1,18 +1,17 @@
 #include <catch2/catch_test_macros.hpp>
-#include <pulp/view/screenshot.hpp>
 #include "beadsy.hpp"
 #include "beadsy_editor.hpp"
+#include "test_beadsy_editor_support.hpp"
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
 TEST_CASE("Beadsy shipping editor keeps modulation focused and renders its menu") {
-  beadsy::Beadsy processor;
-  pulp::state::StateStore store;
-  processor.set_state_store(&store);
-  processor.define_parameters(store);
-  auto editor = processor.create_view();
+  beadsy::test::EditorRig rig;
+  auto &processor = rig.processor;
+  auto &store = rig.store;
+  auto &editor = rig.editor;
   auto *native = dynamic_cast<beadsy::BeadsyEditor *>(editor.get());
   REQUIRE(native != nullptr);
   REQUIRE(native->source_mode_control() != nullptr);
@@ -43,8 +42,8 @@ TEST_CASE("Beadsy shipping editor keeps modulation focused and renders its menu"
   REQUIRE_FALSE(menu->items()[row("All targets…")].checked);
 
   const auto capture = [&](const char *name) {
-    const auto shot = pulp::view::capture_view(*editor, 350, 558, 2.0f,
-                                              pulp::view::ScreenshotBackend::coregraphics);
+    const auto shot = beadsy::editor_view::capture_view(*editor, 350, 558, 2.0f,
+                                              beadsy::editor_view::ScreenshotBackend::coregraphics);
     REQUIRE(shot.ok);
     REQUIRE(shot.png.size() > 1000);
     if (const auto *directory = std::getenv("BEADSY_PRODUCT_MENU_CAPTURE_DIR")) {
