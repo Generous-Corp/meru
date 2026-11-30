@@ -4,11 +4,17 @@ project(Beadsy VERSION 1.1.3 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-option(BEADSY_VELLUM_EDITOR "Host the Meru editor with Vellum" OFF)
-if(BEADSY_VELLUM_EDITOR)
-    find_package(Vellum CONFIG REQUIRED)
-endif()
+option(BEADSY_VELLUM_EDITOR "Host the Meru editor with Vellum" ON)
 find_package(Pulp CONFIG REQUIRED)
+if(BEADSY_VELLUM_EDITOR)
+    # An explicit -DVellum_DIR wins. Otherwise use the Vellum SDK that the
+    # Pulp SDK bundles, so a plain configure against a released SDK works.
+    file(GLOB _beadsy_bundled_vellum
+         "${Pulp_DIR}/../../../share/pulp/vellum-sdk/*/sdk")
+    list(SORT _beadsy_bundled_vellum)
+    list(REVERSE _beadsy_bundled_vellum)
+    find_package(Vellum CONFIG REQUIRED HINTS ${_beadsy_bundled_vellum})
+endif()
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -208,15 +214,23 @@ if(TARGET Pulp::view)
         BEADSY_SHOW_ROUTING_CONTROLS=1)
     catch_discover_tests(Beadsy-editor-test)
 
-    # Exercise the shipping editor configuration separately from the route
-    # characterization suite above, which intentionally enables test widgets.
-    add_executable(Beadsy-modulation-ui-test test_beadsy_modulation_ui.cpp)
-    target_link_libraries(Beadsy-modulation-ui-test PRIVATE
-        Pulp::format Pulp::view Catch2::Catch2WithMain beadsy_beads_dsp)
-    target_include_directories(Beadsy-modulation-ui-test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
-    target_compile_definitions(Beadsy-modulation-ui-test PRIVATE BEADSY_NATIVE_EDITOR=1)
-    catch_discover_tests(Beadsy-modulation-ui-test)
+    if(NOT BEADSY_VELLUM_EDITOR)
+        # Exercise the shipping editor configuration separately from the route
+        # characterization suite above, which intentionally enables test widgets.
+        add_executable(Beadsy-modulation-ui-test test_beadsy_modulation_ui.cpp)
+        target_link_libraries(Beadsy-modulation-ui-test PRIVATE
+            Pulp::format Pulp::view Catch2::Catch2WithMain beadsy_beads_dsp)
+        target_include_directories(Beadsy-modulation-ui-test PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+        # The product plug-ins build with BEADSY_LAB_VARIANT, so test that editor.
+        target_compile_definitions(Beadsy-modulation-ui-test PRIVATE
+            BEADSY_NATIVE_EDITOR=1 BEADSY_LAB_VARIANT=1)
+        catch_discover_tests(Beadsy-modulation-ui-test)
+    endif()
+else()
+    message(STATUS "Beadsy-editor-test is not built: it drives the editor through "
+                   "Pulp::view, which this SDK does not provide. Its coverage is lost "
+                   "until it is ported to the vellum:: headers.")
 endif()
 
 if(BEADSY_VELLUM_EDITOR)
@@ -241,6 +255,14 @@ if(BEADSY_VELLUM_EDITOR)
     target_link_libraries(Beadsy-vellum-editor-test PRIVATE
         BeadsyVellumEditor Catch2::Catch2WithMain "-framework Metal")
     catch_discover_tests(Beadsy-vellum-editor-test PROPERTIES SKIP_RETURN_CODE 4)
+
+    # The modulation-menu and Lab editor tests run against the Vellum editor.
+    add_executable(Beadsy-modulation-ui-test test_beadsy_modulation_ui.cpp)
+    target_link_libraries(Beadsy-modulation-ui-test PRIVATE
+        BeadsyVellumEditor Catch2::Catch2WithMain)
+    target_include_directories(Beadsy-modulation-ui-test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+    catch_discover_tests(Beadsy-modulation-ui-test)
 endif()
 
 set(_beadsy_metadata
@@ -360,8 +382,14 @@ endforeach()
 
 if(TARGET Catch2::Catch2WithMain)
     add_executable(Beadsy-lab-test test_beadsy_lab.cpp)
-    target_link_libraries(Beadsy-lab-test PRIVATE Catch2::Catch2WithMain beadsy_beads_dsp Pulp::format)
-    if(TARGET Pulp::view)
+    if(BEADSY_VELLUM_EDITOR)
+        # Linking Pulp::format as well would add Pulp's own view-audio
+        # definitions, which the Vellum headers must not see.
+        target_link_libraries(Beadsy-lab-test PRIVATE Catch2::Catch2WithMain BeadsyVellumEditor)
+    else()
+        target_link_libraries(Beadsy-lab-test PRIVATE Catch2::Catch2WithMain beadsy_beads_dsp Pulp::format)
+    endif()
+    if(NOT BEADSY_VELLUM_EDITOR AND TARGET Pulp::view)
         target_link_libraries(Beadsy-lab-test PRIVATE Pulp::view)
         target_compile_definitions(Beadsy-lab-test PRIVATE BEADSY_NATIVE_EDITOR=1)
     endif()

@@ -4,8 +4,7 @@
 #include <pulp/midi/buffer.hpp>
 #include "beadsy.hpp"
 #include "beadsy_editor.hpp"
-#include <pulp/view/overlay_dismissal.hpp>
-#include <pulp/view/screenshot.hpp>
+#include "test_beadsy_editor_support.hpp"
 #include <filesystem>
 #include <string_view>
 
@@ -100,19 +99,18 @@ TEST_CASE("Meru with the gate off keeps the oscillator ringing like the hardware
 }
 
 TEST_CASE("Meru panel menu switches the source and the gate") {
-  beadsy::Beadsy processor;
-  pulp::state::StateStore store;
-  processor.set_state_store(&store);
-  processor.define_parameters(store);
-  auto editor = processor.create_view();
+  beadsy::test::EditorRig rig;
+  auto &processor = rig.processor;
+  auto &store = rig.store;
+  auto &editor = rig.editor;
   auto *native = dynamic_cast<beadsy::BeadsyEditor *>(editor.get());
   REQUIRE(native != nullptr);
   native->set_bounds({0, 0, 350, 551});
   native->layout_children();
   auto *menu = native->show_panel_menu({175.0f, 505.0f});
   REQUIRE(menu != nullptr);
-  const auto find = [&](std::string_view label) -> pulp::view::ContextMenu::Item & {
-    auto &items = const_cast<std::vector<pulp::view::ContextMenu::Item> &>(menu->items());
+  const auto find = [&](std::string_view label) -> beadsy::editor_view::ContextMenu::Item & {
+    auto &items = const_cast<std::vector<beadsy::editor_view::ContextMenu::Item> &>(menu->items());
     for (auto &item : items)
       if (item.label == label) return item;
     FAIL("missing row " << label);
@@ -140,16 +138,15 @@ TEST_CASE("Meru panel menu switches the source and the gate") {
   REQUIRE(store.get_value(beadsy::kNoteRelease) == Catch::Approx(4000.0f));
   // A right-click on bare faceplate reaches the same menu through the root.
   native->simulate_click({175.0f, 505.0f});  // dismiss
-  pulp::view::route_context_press(*native, {175.0f, 505.0f});
+  beadsy::editor_view::route_context_press(*native, {175.0f, 505.0f});
   REQUIRE(native->modulation_menu() != nullptr);
 }
 
 TEST_CASE("Meru source chip sits in the band and opens the source menu on a left click") {
-  beadsy::Beadsy processor;
-  pulp::state::StateStore store;
-  processor.set_state_store(&store);
-  processor.define_parameters(store);
-  auto editor = processor.create_view();
+  beadsy::test::EditorRig rig;
+  auto &processor = rig.processor;
+  auto &store = rig.store;
+  auto &editor = rig.editor;
   auto *native = dynamic_cast<beadsy::BeadsyEditor *>(editor.get());
   REQUIRE(native != nullptr);
   native->set_bounds({0, 0, 350, 551});
@@ -185,11 +182,10 @@ TEST_CASE("Meru source chip sits in the band and opens the source menu on a left
 }
 
 TEST_CASE("Meru help button opens the acknowledgement panel and Escape closes it") {
-  beadsy::Beadsy processor;
-  pulp::state::StateStore store;
-  processor.set_state_store(&store);
-  processor.define_parameters(store);
-  auto editor = processor.create_view();
+  beadsy::test::EditorRig rig;
+  auto &processor = rig.processor;
+  auto &store = rig.store;
+  auto &editor = rig.editor;
   auto *native = dynamic_cast<beadsy::BeadsyEditor *>(editor.get());
   REQUIRE(native != nullptr);
   native->set_bounds({0, 0, 350, 551});
@@ -222,9 +218,9 @@ TEST_CASE("Meru help button opens the acknowledgement panel and Escape closes it
   // Painting lays the text out; the wrapped copy is taller than the card, so
   // the wheel scrolls it and never past the end.
   const auto png = std::filesystem::temp_directory_path() / "beadsy-lab-help.png";
-  REQUIRE(pulp::view::render_to_file(*native, 350, 551, png.string(), 1.0f));
+  REQUIRE(beadsy::editor_view::render_to_file(*native, 350, 551, png.string(), 1.0f));
   REQUIRE(panel->content_height() > 551.0f);
-  pulp::view::MouseEvent wheel;
+  beadsy::editor_view::MouseEvent wheel;
   wheel.is_wheel = true;
   wheel.scroll_delta_y = 100.0f;
   wheel.position = {175.0f, 275.0f};
@@ -235,14 +231,14 @@ TEST_CASE("Meru help button opens the acknowledgement panel and Escape closes it
   REQUIRE(panel->scroll_y() < panel->content_height());
   // Scrolled to the end: the sources and licenses are the visible tail.
   const auto png_end = std::filesystem::temp_directory_path() / "beadsy-lab-help-end.png";
-  REQUIRE(pulp::view::render_to_file(*native, 350, 551, png_end.string(), 1.0f));
+  REQUIRE(beadsy::editor_view::render_to_file(*native, 350, 551, png_end.string(), 1.0f));
   // Escape goes through the framework overlay path, the same one a menu uses.
-  pulp::view::View::dismiss_active_overlay(*native);
+  beadsy::editor_view::View::dismiss_active_overlay(*native);
   REQUIRE(native->help_panel() == nullptr);
   // Reopen, then the close mark dismisses it too.
   native->show_help();
   REQUIRE(native->help_panel() != nullptr);
-  pulp::view::MouseEvent press;
+  beadsy::editor_view::MouseEvent press;
   press.is_down = true;
   press.position = {350.0f - 18.0f - 30.0f + 13.0f, 36.0f + 4.0f + 13.0f};
   native->help_panel()->on_mouse_event(press);
@@ -250,11 +246,10 @@ TEST_CASE("Meru help button opens the acknowledgement panel and Escape closes it
 }
 
 TEST_CASE("Meru note gate rows are inert unless the source is the internal synth") {
-  beadsy::Beadsy processor;
-  pulp::state::StateStore store;
-  processor.set_state_store(&store);
-  processor.define_parameters(store);
-  auto editor = processor.create_view();
+  beadsy::test::EditorRig rig;
+  auto &processor = rig.processor;
+  auto &store = rig.store;
+  auto &editor = rig.editor;
   auto *native = dynamic_cast<beadsy::BeadsyEditor *>(editor.get());
   REQUIRE(native != nullptr);
   native->set_bounds({0, 0, 350, 551});
@@ -262,7 +257,7 @@ TEST_CASE("Meru note gate rows are inert unless the source is the internal synth
   store.set_value(beadsy::kMode, 1.0f);
   auto *menu = native->show_panel_menu({175.0f, 505.0f});
   REQUIRE(menu != nullptr);
-  const auto find = [&](std::string_view label) -> const pulp::view::ContextMenu::Item & {
+  const auto find = [&](std::string_view label) -> const beadsy::editor_view::ContextMenu::Item & {
     for (const auto &item : menu->items())
       if (item.label == label) return item;
     FAIL("missing row " << label);
@@ -271,7 +266,7 @@ TEST_CASE("Meru note gate rows are inert unless the source is the internal synth
   REQUIRE_FALSE(find("Note Gate (internal synth)").enabled);
   REQUIRE_FALSE(find("Release").enabled);
   // Choosing the internal synth brings them back.
-  auto &items = const_cast<std::vector<pulp::view::ContextMenu::Item> &>(menu->items());
+  auto &items = const_cast<std::vector<beadsy::editor_view::ContextMenu::Item> &>(menu->items());
   for (auto &item : items)
     if (item.label == "Internal synth") item.set_toggled(true);
   REQUIRE(store.get_value(beadsy::kMode) == 0.0f);
