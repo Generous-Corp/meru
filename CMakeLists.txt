@@ -196,7 +196,10 @@ target_link_libraries(Beadsy-headless-harness PRIVATE
 target_include_directories(Beadsy-headless-harness PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR})
 
-if(TARGET Pulp::view)
+# An SDK whose UI comes from Vellum still defines Pulp::view, as a Vellum-backed
+# name with none of Pulp's view headers behind it, so the target alone is not
+# enough to tell whether these tests can build.
+if(TARGET Pulp::view AND NOT PULP_SDK_UI_FROM_VELLUM)
     add_executable(Beadsy-editor-test test_beadsy_editor.cpp)
     target_link_libraries(Beadsy-editor-test PRIVATE
         Pulp::format Pulp::view Catch2::Catch2WithMain beadsy_beads_dsp)
@@ -229,8 +232,9 @@ if(TARGET Pulp::view)
     endif()
 else()
     message(STATUS "Beadsy-editor-test is not built: it drives the editor through "
-                   "Pulp::view, which this SDK does not provide. Its coverage is lost "
-                   "until it is ported to the vellum:: headers.")
+                   "Pulp's own view, which this SDK does not provide (or serves from "
+                   "Vellum). Its coverage is lost until it is ported to the vellum:: "
+                   "headers.")
 endif()
 
 if(BEADSY_VELLUM_EDITOR)
