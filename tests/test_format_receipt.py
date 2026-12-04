@@ -5,11 +5,14 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 _spec = importlib.util.spec_from_file_location("verify_format_receipt", ROOT / "scripts" / "verify_format_receipt.py")
 assert _spec and _spec.loader
 _verify = importlib.util.module_from_spec(_spec)
@@ -78,6 +81,59 @@ class FormatReceiptTests(unittest.TestCase):
             receipt, build = self._receipt(root, "0" * 40, source=source)
             errors = _verify.verify(receipt, source, build)
             self.assertTrue(any("stale source head" in error for error in errors))
+
+    def test_sha256_head_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self._source_fixture(root)
+            sha256_head = "a" * 64
+            receipt, build = self._receipt(root, sha256_head, source=source)
+            with mock.patch.object(_verify, "current_head", return_value=sha256_head):
+                self.assertEqual([], _verify.verify(receipt, source, build))
+
+    def test_sha1_prefix_of_sha256_head_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self._source_fixture(root)
+            sha256_head = "b" * 64
+            receipt, build = self._receipt(root, sha256_head[:40], source=source)
+            with mock.patch.object(_verify, "current_head", return_value=sha256_head):
+                errors = _verify.verify(receipt, source, build)
+            self.assertTrue(any("stale source head" in error for error in errors))
+
+    def test_malformed_receipt_ids_are_rejected_explicitly(self) -> None:
+        malformed_ids = (
+            "a" * 41,
+            "a" * 63,
+            "A" * 40,
+            "A" * 64,
+            "g" * 40,
+            "g" * 64,
+        )
+        for malformed_id in malformed_ids:
+            with self.subTest(malformed_id=malformed_id), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = self._source_fixture(root)
+                receipt, build = self._receipt(root, malformed_id, source=source)
+                errors = _verify.verify(receipt, source, build)
+                self.assertIn(
+                    "receipt source.git_head must be a complete lowercase SHA-1 or SHA-256 object ID",
+                    errors,
+                )
+
+    def test_malformed_current_head_is_rejected_explicitly(self) -> None:
+        malformed_ids = ("d" * 41, "D" * 40, "h" * 64)
+        for malformed_current_head in malformed_ids:
+            with self.subTest(malformed_current_head=malformed_current_head), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = self._source_fixture(root)
+                receipt, build = self._receipt(root, "c" * 40, source=source)
+                with mock.patch.object(_verify, "current_head", return_value=malformed_current_head):
+                    errors = _verify.verify(receipt, source, build)
+                self.assertIn(
+                    "current source git head is not a complete lowercase SHA-1 or SHA-256 object ID",
+                    errors,
+                )
 
     def test_artifact_hash_change_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

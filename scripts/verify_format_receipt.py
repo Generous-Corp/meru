@@ -16,6 +16,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from git_object_id import is_full_object_id
+
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -102,8 +104,10 @@ def verify(receipt_path: Path, source: Path | None = None,
     except (OSError, subprocess.CalledProcessError) as exc:
         errors.append(f"cannot resolve source git head: {exc}")
     else:
-        if not expected_head:
-            errors.append("receipt is missing source.git_head")
+        if not is_full_object_id(expected_head):
+            errors.append("receipt source.git_head must be a complete lowercase SHA-1 or SHA-256 object ID")
+        elif not is_full_object_id(actual_head):
+            errors.append("current source git head is not a complete lowercase SHA-1 or SHA-256 object ID")
         elif expected_head != actual_head and not receipt_tip_is_metadata_only(
                 source, receipt_path, expected_head, actual_head):
             errors.append(f"stale source head: receipt={expected_head}, current={actual_head}")
