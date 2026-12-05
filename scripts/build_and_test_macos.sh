@@ -23,7 +23,7 @@ build_and_test() {
     shift
     cmake -S "$source_root" -B "$build_dir" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-        -DBUILD_TESTING=ON -DPulp_DIR="$pulp_dir" "$@"
+        -DBUILD_TESTING=ON -DPULP_STRICT_PLUGIN_IDENTITY=ON -DPulp_DIR="$pulp_dir" "$@"
     cmake --build "$build_dir"
     ctest --test-dir "$build_dir" --output-on-failure --no-tests=error
 }

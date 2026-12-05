@@ -388,6 +388,24 @@ foreach(_fmt IN ITEMS VST3 CLAP AU AUv3 Standalone)
     endif()
 endforeach()
 
+# The VST3 factory reports the plugin VERSION to hosts, not a fixed string.
+foreach(_vst3 IN ITEMS Beadsy BeadsyFX)
+    if(TARGET ${_vst3}_VST3)
+        if(_vst3 STREQUAL "Beadsy")
+            set(_vst3_metadata ${_beadsy_metadata})
+        else()
+            set(_vst3_metadata ${_beadsy_fx_metadata})
+        endif()
+        list(FIND _vst3_metadata VERSION _vst3_version_index)
+        math(EXPR _vst3_version_index "${_vst3_version_index} + 1")
+        list(GET _vst3_metadata ${_vst3_version_index} _vst3_version)
+        add_test(NAME ${_vst3}-vst3-factory-version
+            COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${_vst3}_VST3>
+                -DEXPECTED=${_vst3_version}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_vst3_factory_version.cmake)
+    endif()
+endforeach()
+
 if(TARGET Catch2::Catch2WithMain)
     add_executable(Beadsy-lab-test test_beadsy_lab.cpp)
     if(BEADSY_VELLUM_EDITOR)
