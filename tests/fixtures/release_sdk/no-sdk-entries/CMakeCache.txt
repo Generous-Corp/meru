@@ -1,0 +1,4 @@
+# Fixture: the PULP_SDK_* entries find_package(Pulp) writes into a consumer cache.
+CMAKE_BUILD_TYPE:STRING=Release
+CMAKE_PROJECT_NAME:STATIC=Beadsy
+# A cache with no PULP_SDK_* entries, as an SDK that predates them writes.

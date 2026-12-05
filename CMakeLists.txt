@@ -152,6 +152,10 @@ include(CTest)
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 
+# The release script refuses builds made against a development Pulp SDK.
+add_test(NAME release-sdk-guard
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_sdk_guard.sh)
+
 add_executable(Beadsy-test test_beadsy.cpp)
 target_link_libraries(Beadsy-test PRIVATE Pulp::format Catch2::Catch2WithMain beadsy_beads_dsp)
 target_include_directories(Beadsy-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

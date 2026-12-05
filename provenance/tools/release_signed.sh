@@ -6,6 +6,8 @@
 set -euo pipefail
 BUILD=${1:?build dir}; VERSION=${2:?version}; OUT=${3:?out dir}
 HERE=${0:a:h}
+# Refuse before touching the out dir or any signing credentials.
+bash "$HERE/check_release_sdk.sh" "$BUILD"
 STAGE="$OUT/signed-stage"
 mkdir -p "$STAGE/AU" "$STAGE/VST3" "$STAGE/CLAP" "$OUT/signed"
 NAMES=("Meru" "Meru FX"); PKG="$OUT/signed/Meru-$VERSION.pkg"
