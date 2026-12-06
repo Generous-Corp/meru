@@ -152,6 +152,15 @@ include(CTest)
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 
+# The release script refuses builds made against a development Pulp SDK.
+add_test(NAME release-sdk-guard
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_sdk_guard.sh)
+if(APPLE)
+    # release_signed.sh is a zsh script that stages bundles with ditto.
+    add_test(NAME release-signed-script
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_signed.sh)
+endif()
+
 add_executable(Beadsy-test test_beadsy.cpp)
 target_link_libraries(Beadsy-test PRIVATE Pulp::format Catch2::Catch2WithMain beadsy_beads_dsp)
 target_include_directories(Beadsy-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -381,6 +390,24 @@ foreach(_fmt IN ITEMS VST3 CLAP AU AUv3 Standalone)
         if(_fmt STREQUAL "AU")
             target_compile_definitions(BeadsyFX_${_fmt} PRIVATE BEADSY_AU_MAIN_INPUT_ONLY=1)
         endif()
+    endif()
+endforeach()
+
+# The VST3 factory reports the plugin VERSION to hosts, not a fixed string.
+foreach(_vst3 IN ITEMS Beadsy BeadsyFX)
+    if(TARGET ${_vst3}_VST3)
+        if(_vst3 STREQUAL "Beadsy")
+            set(_vst3_metadata ${_beadsy_metadata})
+        else()
+            set(_vst3_metadata ${_beadsy_fx_metadata})
+        endif()
+        list(FIND _vst3_metadata VERSION _vst3_version_index)
+        math(EXPR _vst3_version_index "${_vst3_version_index} + 1")
+        list(GET _vst3_metadata ${_vst3_version_index} _vst3_version)
+        add_test(NAME ${_vst3}-vst3-factory-version
+            COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${_vst3}_VST3>
+                -DEXPECTED=${_vst3_version}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_vst3_factory_version.cmake)
     endif()
 endforeach()
 

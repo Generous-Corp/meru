@@ -9,7 +9,7 @@ PULP_VST3_PLUGIN(
     "Meru FX",
     Steinberg::Vst::PlugType::kFx,
     "Independent Audio",
-    "1.0.0",
+    PULP_PLUGIN_VERSION,
     "",
     beadsy::create_beadsy
 )
@@ -19,7 +19,7 @@ PULP_VST3_PLUGIN(
     "Meru",
     Steinberg::Vst::PlugType::kInstrumentSynth,
     "Independent Audio",
-    "1.0.0",
+    PULP_PLUGIN_VERSION,
     "",
     beadsy::create_beadsy
 )
