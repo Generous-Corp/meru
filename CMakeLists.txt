@@ -155,6 +155,11 @@ include(Catch)
 # The release script refuses builds made against a development Pulp SDK.
 add_test(NAME release-sdk-guard
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_sdk_guard.sh)
+if(APPLE)
+    # release_signed.sh is a zsh script that stages bundles with ditto.
+    add_test(NAME release-signed-script
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_signed.sh)
+endif()
 
 add_executable(Beadsy-test test_beadsy.cpp)
 target_link_libraries(Beadsy-test PRIVATE Pulp::format Catch2::Catch2WithMain beadsy_beads_dsp)
