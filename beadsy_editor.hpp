@@ -1366,23 +1366,28 @@ public:
     if (canvas.supports(editor_canvas::CanvasCapability::retained_layer_cache) &&
         b.width > 0.0f && b.height > 0.0f) {
       const auto m = canvas.current_transform();
-      const FaceplateKey key{b.width, b.height, m.a, m.d};
+      const FaceplateKey key{&canvas, b.width, b.height, m.a, m.d};
       auto &cache = faceplate_cache();
       bool drawn_directly = false;
       if (!(cache.key == key) || !canvas.layer_valid(cache.layer)) {
         canvas.invalidate_layer(cache.layer);
         cache = {};
-        // A begin_layer that fails opens nothing, so there is no end_layer to
-        // call. A layer that cannot be sealed is dropped. Either way the
-        // faceplate is painted directly this frame and recorded again on the
-        // next.
-        if (canvas.begin_layer({0.0f, 0.0f, b.width, b.height}, /*cacheable=*/true)) {
-          paint_faceplate();
-          if (const auto sealed = canvas.end_layer())
-            cache = {key, sealed};
-        }
-        if (!cache.layer) {
-          paint_faceplate();
+        // A null begin_layer handle still pairs with end_layer: the base
+        // canvas saves state and clips before returning it, and its
+        // end_layer restores, so the faceplate is then painted straight
+        // through. A layer that cannot be sealed is dropped and recorded
+        // again next frame.
+        const auto opened =
+            canvas.begin_layer({0.0f, 0.0f, b.width, b.height}, /*cacheable=*/true);
+        paint_faceplate();
+        const auto sealed = canvas.end_layer();
+        if (opened && sealed) {
+          cache = {key, sealed};
+        } else {
+          // Nothing opened: the paint above already reached the canvas. A
+          // layer that opened but did not seal holds that paint, so draw again.
+          if (opened)
+            paint_faceplate();
           drawn_directly = true;
         }
       }
@@ -2626,6 +2631,9 @@ private:
   // replace each other's entry and record again; each still draws correctly.
   // Editors paint on the main thread only, so the entry needs no lock.
   struct FaceplateKey {
+    // The owning canvas: a layer handle is only meaningful on the canvas
+    // that sealed it, so another editor's canvas never draws this entry.
+    const void *canvas = nullptr;
     float width = 0.0f, height = 0.0f, scale_x = 0.0f, scale_y = 0.0f;
     bool operator==(const FaceplateKey &) const = default;
   };

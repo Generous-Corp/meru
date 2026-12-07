@@ -302,6 +302,18 @@ TEST_CASE("Meru Vellum faceplate records again for a new size or scale") {
   CHECK(canvas.begins == 3);
 }
 
+TEST_CASE("Meru Vellum faceplate layer is never drawn on another canvas") {
+  Harness h;
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  LayerCountingCanvas first, second;
+  root.paint(first);
+  root.paint(second);
+  CHECK(first.begins == 1);
+  CHECK(second.begins == 1);
+  CHECK(second.draws == 1);
+}
+
 TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot open") {
   Harness h;
   const size_t direct = direct_paint_commands(h, 350, 551);
@@ -311,7 +323,9 @@ TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot 
   canvas.fail_begin = true;
   root.paint(canvas);
   CHECK(canvas.begins == 1);
-  CHECK(canvas.ends == 0);
+  // A null handle still pairs with end_layer, which restores what the base
+  // canvas's begin_layer saved.
+  CHECK(canvas.ends == 1);
   CHECK(canvas.draws == 0);
   // Retiring a layer an earlier case left in the process cache records one
   // invalidate command; nothing else may differ from a direct paint.
