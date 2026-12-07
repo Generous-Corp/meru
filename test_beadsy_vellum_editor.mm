@@ -5,8 +5,24 @@
 
 #import <Metal/Metal.h>
 
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
 namespace {
 using namespace beadsy;
+
+// Writes a captured panel frame to $BEADSY_PANEL_CAPTURE_DIR/<name>.png when the
+// variable is set, for comparing the panel across paint paths by eye.
+void write_panel_capture(const char *name, const std::vector<uint8_t> &png) {
+  const char *dir = std::getenv("BEADSY_PANEL_CAPTURE_DIR");
+  if (dir == nullptr || png.empty())
+    return;
+  std::ofstream out(std::string(dir) + "/" + name + ".png", std::ios::binary);
+  out.write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+  REQUIRE(static_cast<bool>(out));
+}
 
 class TestContext final : public pulp::format::EditorContext {
 public:
@@ -183,5 +199,27 @@ TEST_CASE("Meru Vellum panel produces a GPU frame", "[gpu]") {
   REQUIRE(host != nullptr);
   REQUIRE(host->is_gpu_backed());
   REQUIRE(host->present_first_frame());
-  CHECK_FALSE(host->capture_back_buffer_png().empty());
+  const auto png = host->capture_back_buffer_png();
+  CHECK_FALSE(png.empty());
+  write_panel_capture("vellum-gpu", png);
+}
+
+TEST_CASE("Meru Vellum panel paints on the CPU without a GPU device") {
+  Harness h;
+  BeadsyEditor root(h.env, h.processor);
+  REQUIRE(BeadsyEditor::editor_paints_on_cpu());
+  const auto hints = root.editor_view_size();
+  root.set_bounds({0, 0, static_cast<float>(hints.design_width),
+                         static_cast<float>(hints.design_height)});
+  root.layout_children();
+  editor_view::PluginViewHost::Options options;
+  options.size = {hints.preferred_width, hints.preferred_height};
+  options.use_gpu = false;
+  auto host = editor_view::PluginViewHost::create(root, options);
+  REQUIRE(host != nullptr);
+  CHECK_FALSE(host->is_gpu_backed());
+  REQUIRE(host->present_first_frame());
+  const auto png = host->capture_back_buffer_png();
+  REQUIRE(png.size() > 1000);
+  write_panel_capture("vellum-cpu", png);
 }

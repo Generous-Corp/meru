@@ -620,6 +620,32 @@ TEST_CASE("Beadsy native editor captures a non-empty faithful panel frame") {
     }
 }
 
+TEST_CASE("Beadsy native editor captures its panel at the design size") {
+    beadsy::Beadsy processor;
+    pulp::state::StateStore store;
+    processor.set_state_store(&store);
+    processor.define_parameters(store);
+
+    auto editor = processor.create_view();
+    REQUIRE(editor != nullptr);
+    const auto size = beadsy::Beadsy::panel_view_size();
+    const float scale = std::getenv("BEADSY_PANEL_CAPTURE_SCALE")
+                            ? static_cast<float>(std::atof(std::getenv("BEADSY_PANEL_CAPTURE_SCALE")))
+                            : 1.0f;
+    const auto capture = pulp::view::capture_view(
+        *editor, static_cast<int>(size.preferred_width), static_cast<int>(size.preferred_height), scale,
+        pulp::view::ScreenshotBackend::auto_select);
+    REQUIRE(capture.ok);
+    REQUIRE(capture.png.size() > 1000);
+    // $BEADSY_PANEL_CAPTURE_DIR/native.png, for comparing the panel across paint paths.
+    if (const char* dir = std::getenv("BEADSY_PANEL_CAPTURE_DIR")) {
+        std::ofstream out(std::string(dir) + "/native.png", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(capture.png.data()),
+                  static_cast<std::streamsize>(capture.png.size()));
+        REQUIRE(static_cast<bool>(out));
+    }
+}
+
 TEST_CASE("Beadsy preserves panel aspect ratio on host-provided resize") {
     beadsy::Beadsy processor;
     pulp::state::StateStore store;
