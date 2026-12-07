@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -205,6 +206,47 @@ TEST_CASE("Meru Vellum panel produces a GPU frame", "[gpu]") {
   write_panel_capture("vellum-gpu", png);
 }
 
+namespace {
+// A plug-in view host that records the options the editor asked for. The
+// test installs it through PluginViewHost::set_factory() and removes it again.
+class OptionsRecordingHost final : public editor_view::PluginViewHost {
+public:
+  explicit OptionsRecordingHost(Size size) : size_(size) {}
+  editor_view::NativeViewHandle native_handle() override { return this; }
+  void attach_to_parent(editor_view::NativeViewHandle) override {}
+  void detach() override {}
+  void repaint() override {}
+  void set_size(uint32_t width, uint32_t height) override { size_ = {width, height}; }
+  Size get_size() const override { return size_; }
+
+private:
+  Size size_;
+};
+} // namespace
+
+TEST_CASE("Meru's editor factory opens the editor on the CPU host by default") {
+  std::optional<bool> use_gpu;
+  std::optional<bool> root_requires_gpu;
+  editor_view::PluginViewHost::set_factory(
+      [&](editor_view::View &root, const editor_view::PluginViewHost::Options &options) {
+        use_gpu = options.use_gpu;
+        root_requires_gpu = root.requires_gpu_host();
+        return std::make_unique<OptionsRecordingHost>(options.size);
+      });
+  struct ClearFactory {
+    ~ClearFactory() { editor_view::PluginViewHost::clear_factory(); }
+  } clear_factory;
+  Harness h;
+  // The generated package factory a shipped plug-in uses, with a plain plug-in
+  // host context: no offscreen or other host extension.
+  auto *factory = pulp::vellum::generated::BeadsyVellumEditor();
+  auto editor = factory->create(h.processor, h.context, pulp::format::EditorRole::editor);
+  REQUIRE(editor != nullptr);
+  REQUIRE(use_gpu.has_value());
+  CHECK_FALSE(*use_gpu);
+  CHECK_FALSE(*root_requires_gpu);
+}
+
 TEST_CASE("Meru Vellum panel paints on the CPU without a GPU device") {
   Harness h;
   BeadsyEditor root(h.env, h.processor);
@@ -231,24 +273,42 @@ TEST_CASE("Meru Vellum panel paints on the CPU without a GPU device") {
 
 namespace {
 // A recording canvas that keeps layers across frames, like the plug-in host's
-// CPU canvas, and counts the layer calls the editor makes. `fail_begin` makes
-// begin_layer fail the way an out-of-memory offscreen does: it opens nothing.
+// CPU canvas, and counts the layer calls the editor makes.
+// - `fail_begin` makes begin_layer fail the way a canvas without an offscreen
+//   does: it saves and clips, returns a null handle, and its end_layer
+//   restores.
+// - `fail_end` lets the layer open and record, then seals nothing, the way an
+//   offscreen that cannot be snapshotted does.
 struct LayerCountingCanvas final : ::vellum::canvas::RecordingCanvas {
   bool fail_begin = false;
+  bool fail_end = false;
   int begins = 0, ends = 0, draws = 0;
+  std::vector<bool> null_begins;
   bool supports(::vellum::canvas::CanvasCapability c) const override {
     return c == ::vellum::canvas::CanvasCapability::retained_layer_cache ||
            RecordingCanvas::supports(c);
   }
   LayerHandle begin_layer(::vellum::canvas::Rect2D bounds, bool cacheable) override {
     ++begins;
-    if (fail_begin)
+    null_begins.push_back(fail_begin);
+    if (fail_begin) {
+      save();
+      clip_rect(bounds.x, bounds.y, bounds.width, bounds.height);
       return {};
+    }
     return RecordingCanvas::begin_layer(bounds, cacheable);
   }
   LayerHandle end_layer() override {
     ++ends;
-    return RecordingCanvas::end_layer();
+    const bool was_null = !null_begins.empty() && null_begins.back();
+    if (!null_begins.empty())
+      null_begins.pop_back();
+    if (was_null) {
+      restore();
+      return {};
+    }
+    const auto sealed = RecordingCanvas::end_layer();
+    return fail_end ? LayerHandle{} : sealed;
   }
   void draw_layer(LayerHandle layer, float alpha, BlendMode mode) override {
     ++draws;
@@ -338,17 +398,61 @@ TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot 
   size_root(root, 350, 551);
   LayerCountingCanvas canvas;
   canvas.fail_begin = true;
+  const int depth = canvas.save_count();
   root.paint(canvas);
+  // The save and clip the null begin made are undone, so later painting runs
+  // in the state it started in.
+  CHECK(canvas.save_count() == depth);
   CHECK(canvas.begins == 1);
   // A null handle still pairs with end_layer, which restores what the base
   // canvas's begin_layer saved.
   CHECK(canvas.ends == 1);
   CHECK(canvas.draws == 0);
   // Retiring a layer an earlier case left in the process cache records one
-  // invalidate command; nothing else may differ from a direct paint.
+  // invalidate command, and the null begin's save, clip and restore record
+  // three more; nothing else may differ from a direct paint.
   CHECK(canvas.command_count() -
             canvas.count(::vellum::canvas::DrawCommand::Type::invalidate_layer) ==
-        direct);
+        direct + 3);
+}
+
+TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot seal") {
+  Harness h;
+  const size_t direct = direct_paint_commands(h, 350, 551);
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  LayerCountingCanvas canvas;
+  canvas.fail_end = true;
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.ends == 1);
+  CHECK(canvas.draws == 0);
+  // What reached the destination is everything recorded after the layer
+  // closed: the direct faceplate paint and the rest of the frame, exactly one
+  // direct paint's worth. The faceplate drawn into the unsealed layer never
+  // reaches it.
+  const auto &cmds = canvas.commands();
+  size_t closed = cmds.size();
+  for (size_t i = 0; i < cmds.size(); ++i)
+    if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::end_layer)
+      closed = i;
+  REQUIRE(closed < cmds.size());
+  size_t retires = 0;
+  for (size_t i = 0; i < closed; ++i)
+    if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::invalidate_layer)
+      ++retires;
+  const size_t before_layer = [&] {
+    for (size_t i = 0; i < cmds.size(); ++i)
+      if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::begin_layer)
+        return i;
+    return cmds.size();
+  }();
+  CHECK(before_layer - retires + (cmds.size() - closed - 1) == direct);
+  // Nothing was cached, so the next frame tries the layer again.
+  canvas.fail_end = false;
+  root.paint(canvas);
+  CHECK(canvas.begins == 2);
+  CHECK(canvas.draws == 1);
 }
 
 TEST_CASE("Meru Vellum faceplate is painted directly on a canvas without retained layers") {
