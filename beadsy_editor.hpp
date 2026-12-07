@@ -1230,125 +1230,158 @@ public:
     const float content_height = 364.252f * content_scale;
     const float content_x = (b.width - content_width) * 0.5f;
     const float content_y = std::max(0.0f, (b.height - content_height) * 0.5f);
-    // The Illustrator/SVG panel is an opaque white faceplate in the physical
-    // module, but the exported scene intentionally carries transparent paper
-    // so its vector flourishes remain composable. Paint the substrate before
-    // rendering the retained scene; otherwise the source artwork is shown
-    // over the editor's dark fallback background and its fine ink disappears.
-    canvas.set_fill_color(editor_canvas::Color::rgba8(248, 248, 246, 255));
-    canvas.fill_rect(0.0f, 0.0f, b.width, b.height);
-    bool drew_panel = false;
-#if defined(BEADSY_HAS_PANEL_PNG)
-    if (canvas.supports_image_draw()) {
-      drew_panel = canvas.draw_image_from_static_data_rect(
-          panel_asset::kPng, panel_asset::kPngSize, 0.0f, 0.0f, 2203.0f,
-          4000.0f, content_x, content_y, content_width, content_height);
-    }
-#endif
-    if (!drew_panel && panel_.is_valid()) {
-      panel_.render(canvas, content_x, content_y, content_width,
-                    content_height);
-      drew_panel = true;
-    }
-    if (!drew_panel) {
-      canvas.set_fill_color(editor_canvas::Color::rgba8(22, 21, 19));
-      canvas.fill_rect(0, 0, b.width, b.height);
-    }
-    // Keep the faceplate's cyan, orange, and magenta utility strips and their
-    // printed symbols. They are part of the reviewed straight-on artwork and
-    // sit below the three black utility pots; the native caps are painted on
-    // top of the actual control footprints, so no color can bleed above a
-    // knob. Earlier broad tail masks erased those details and made the panel
-    // visibly unlike the source.
-    // The lower jack field is a host-routing surface in software. Remove the
-    // physical socket and dotted-wire artwork while retaining the original
-    // printed IN L / IN R legends and the bottom border. A
-    // broad lower-panel wipe used here previously erased those legends and
-    // left a conspicuous blank block in the editor.
-    // The imported panel is composited over the same warm faceplate substrate
-    // painted above.  Using pure white here leaves visible rectangular seams
-    // wherever a removed construction line or jack is masked.
-    canvas.set_fill_color(editor_canvas::Color::rgba8(248, 248, 246, 255));
     const float panel_sx = content_width / 70.8f;
     const float panel_sy = content_height / 128.5f;
-    const auto panel_rect = [&](float x, float y, float w, float h) {
-      canvas.fill_rect(content_x + x * panel_sx,
-                       content_y + (128.5f - (y + h)) * panel_sy,
-                       w * panel_sx, h * panel_sy);
-    };
-    // Leave the source artwork beneath the large TIME/PITCH pots intact. The
-    // printed rosettes and colored geometry run directly under the hardware
-    // caps in the reference panel; clearing circular regions here introduced
-    // the visible white padding ring and erased those details.
-    // Keep the original dotted runs.  They are printed artwork that visually
-    // explains the relationship between each utility control and its former
-    // hardware destination; removing the jacks does not remove those guides.
-    // A previous broad mask erased the guides and clipped the cyan/yellow/
-    // magenta source symbols below them.  The jack silhouettes are cleared by
-    // the small, local masks below instead.
-    // The physical socket row and the grey output-jack illustration are not
-    // functional in a software plug-in. Keep the printed labels above it.
-    // Four old hardware socket outlines sit below the printed labels. Clear
-    // their silhouettes with small circular masks so the label glyphs remain
-    // completely intact.
-    for (const float x : {6.5f, 18.0f, 33.4f, 46.0f}) {
-      canvas.fill_circle(content_x + x * panel_sx,
-                         content_y + (128.5f - 17.2f) * panel_sy,
-                        3.4f * std::min(panel_sx, panel_sy));
-    }
-    // The old output-jack illustration occupies the right-most lower bay;
-    // remove that bay while preserving the panel border and printed density
-    // label above it.
-    panel_rect(47.0f, 0.0f, 23.8f, 31.0f);
-    // Clear the complete lower divider. The old mask stopped at the center
-    // of the panel, leaving the imported line visibly coloured on its right
-    // half in Logic captures.
-    panel_rect(4.0f, 16.7f, 62.8f, 2.2f);
-    // Replace the partly grey, partly white lower border as one continuous
-    // faceplate stroke after masking the old output bay.
-    panel_rect(3.5f, 9.0f, 65.3f, 1.1f);
-    canvas.set_fill_color(editor_canvas::Color::rgba8(189, 188, 188));
-    panel_rect(3.5f, 9.25f, 65.3f, 0.60f);
-    canvas.set_fill_color(editor_canvas::Color::rgba8(248, 248, 246, 255));
-    // FREEZE and SEED were labels for removed hardware jack controls. Keep
-    // the stereo IN L / IN R legends above the software route pickers, while
-    // removing only these two obsolete legends from the reclaimed row.
-    panel_rect(22.0f, 22.0f, 13.0f, 5.0f);
-    panel_rect(36.0f, 22.0f, 11.0f, 5.0f);
-    // The imported panel also contains the original hardware IN L / IN R
-    // legends below the software route pickers.  The software legends are
-    // intentionally kept above the pickers, alongside SOURCE, so clear only
-    // these lower duplicates before the native controls are placed.
-    panel_rect(5.0f, 18.0f, 14.0f, 8.0f);
-    panel_rect(52.0f, 18.0f, 14.0f, 8.0f);
-#if !defined(BEADSY_SHOW_ROUTING_CONTROLS)
-    // Product editors do not duplicate the host's project/track routing
-    // menu. Clear the whole reclaimed lower bay, from the printed
-    // SOURCE/IN L/IN R row down to the window edge, as one faceplate strip;
-    // the lower trim labels are painted after this mask.
-    const float bay_top = content_y + (128.5f - 27.0f) * panel_sy;
-    canvas.fill_rect(0.0f, bay_top, b.width, std::max(0.0f, b.height - bay_top));
-    // The product divider replaces the old bottom border and sits a fixed
-    // small distance above the resize grip at every window size, so a
-    // proportional resize never opens a blank band beneath it.
-    const float grip_unit = std::min(panel_sx, panel_sy);
-    const float divider_height = 0.9f * grip_unit;
-    const float divider_y = b.height - ResizeGrip::size_for_unit(grip_unit) -
-                            0.6f * grip_unit - divider_height;
-    canvas.set_fill_color(editor_canvas::Color::rgba8(189, 188, 188));
-    canvas.fill_rect(content_x + 3.5f * panel_sx, divider_y, 65.3f * panel_sx,
-                     divider_height);
+    // Everything up to the stateful controls is static artwork: the
+    // substrate, the faceplate, its masks and the printed labels.
+    const auto paint_faceplate = [&] {
+      // The Illustrator/SVG panel is an opaque white faceplate in the physical
+      // module, but the exported scene intentionally carries transparent paper
+      // so its vector flourishes remain composable. Paint the substrate before
+      // rendering the retained scene; otherwise the source artwork is shown
+      // over the editor's dark fallback background and its fine ink disappears.
+      canvas.set_fill_color(editor_canvas::Color::rgba8(248, 248, 246, 255));
+      canvas.fill_rect(0.0f, 0.0f, b.width, b.height);
+      bool drew_panel = false;
+#if defined(BEADSY_HAS_PANEL_PNG)
+      if (canvas.supports_image_draw()) {
+        drew_panel = canvas.draw_image_from_static_data_rect(
+            panel_asset::kPng, panel_asset::kPngSize, 0.0f, 0.0f, 2203.0f,
+            4000.0f, content_x, content_y, content_width, content_height);
+      }
 #endif
-    // These four attenurandomizer trims are product controls in both the
-    // instrument and FX. Their destinations sit below the dashed guides, so
-    // paint the names on every artwork path (including the authorized panel)
-    // after any host-routing mask has been applied.
-    paint_attenurandomizer_labels(canvas, content_x, content_y, panel_sx,
-                                  panel_sy);
-    if (std::string_view(kBeadsyPanelSourceStatus) ==
-        "independent scaffold; authorized artwork unavailable") {
-      paint_scaffold_labels(canvas, b.width, b.height);
+      if (!drew_panel && panel_.is_valid()) {
+        panel_.render(canvas, content_x, content_y, content_width,
+                      content_height);
+        drew_panel = true;
+      }
+      if (!drew_panel) {
+        canvas.set_fill_color(editor_canvas::Color::rgba8(22, 21, 19));
+        canvas.fill_rect(0, 0, b.width, b.height);
+      }
+      // Keep the faceplate's cyan, orange, and magenta utility strips and their
+      // printed symbols. They are part of the reviewed straight-on artwork and
+      // sit below the three black utility pots; the native caps are painted on
+      // top of the actual control footprints, so no color can bleed above a
+      // knob. Earlier broad tail masks erased those details and made the panel
+      // visibly unlike the source.
+      // The lower jack field is a host-routing surface in software. Remove the
+      // physical socket and dotted-wire artwork while retaining the original
+      // printed IN L / IN R legends and the bottom border. A
+      // broad lower-panel wipe used here previously erased those legends and
+      // left a conspicuous blank block in the editor.
+      // The imported panel is composited over the same warm faceplate substrate
+      // painted above.  Using pure white here leaves visible rectangular seams
+      // wherever a removed construction line or jack is masked.
+      canvas.set_fill_color(editor_canvas::Color::rgba8(248, 248, 246, 255));
+      const auto panel_rect = [&](float x, float y, float w, float h) {
+        canvas.fill_rect(content_x + x * panel_sx,
+                         content_y + (128.5f - (y + h)) * panel_sy,
+                         w * panel_sx, h * panel_sy);
+      };
+      // Leave the source artwork beneath the large TIME/PITCH pots intact. The
+      // printed rosettes and colored geometry run directly under the hardware
+      // caps in the reference panel; clearing circular regions here introduced
+      // the visible white padding ring and erased those details.
+      // Keep the original dotted runs.  They are printed artwork that visually
+      // explains the relationship between each utility control and its former
+      // hardware destination; removing the jacks does not remove those guides.
+      // A previous broad mask erased the guides and clipped the cyan/yellow/
+      // magenta source symbols below them.  The jack silhouettes are cleared by
+      // the small, local masks below instead.
+      // The physical socket row and the grey output-jack illustration are not
+      // functional in a software plug-in. Keep the printed labels above it.
+      // Four old hardware socket outlines sit below the printed labels. Clear
+      // their silhouettes with small circular masks so the label glyphs remain
+      // completely intact.
+      for (const float x : {6.5f, 18.0f, 33.4f, 46.0f}) {
+        canvas.fill_circle(content_x + x * panel_sx,
+                           content_y + (128.5f - 17.2f) * panel_sy,
+                          3.4f * std::min(panel_sx, panel_sy));
+      }
+      // The old output-jack illustration occupies the right-most lower bay;
+      // remove that bay while preserving the panel border and printed density
+      // label above it.
+      panel_rect(47.0f, 0.0f, 23.8f, 31.0f);
+      // Clear the complete lower divider. The old mask stopped at the center
+      // of the panel, leaving the imported line visibly coloured on its right
+      // half in Logic captures.
+      panel_rect(4.0f, 16.7f, 62.8f, 2.2f);
+      // Replace the partly grey, partly white lower border as one continuous
+      // faceplate stroke after masking the old output bay.
+      panel_rect(3.5f, 9.0f, 65.3f, 1.1f);
+      canvas.set_fill_color(editor_canvas::Color::rgba8(189, 188, 188));
+      panel_rect(3.5f, 9.25f, 65.3f, 0.60f);
+      canvas.set_fill_color(editor_canvas::Color::rgba8(248, 248, 246, 255));
+      // FREEZE and SEED were labels for removed hardware jack controls. Keep
+      // the stereo IN L / IN R legends above the software route pickers, while
+      // removing only these two obsolete legends from the reclaimed row.
+      panel_rect(22.0f, 22.0f, 13.0f, 5.0f);
+      panel_rect(36.0f, 22.0f, 11.0f, 5.0f);
+      // The imported panel also contains the original hardware IN L / IN R
+      // legends below the software route pickers.  The software legends are
+      // intentionally kept above the pickers, alongside SOURCE, so clear only
+      // these lower duplicates before the native controls are placed.
+      panel_rect(5.0f, 18.0f, 14.0f, 8.0f);
+      panel_rect(52.0f, 18.0f, 14.0f, 8.0f);
+#if !defined(BEADSY_SHOW_ROUTING_CONTROLS)
+      // Product editors do not duplicate the host's project/track routing
+      // menu. Clear the whole reclaimed lower bay, from the printed
+      // SOURCE/IN L/IN R row down to the window edge, as one faceplate strip;
+      // the lower trim labels are painted after this mask.
+      const float bay_top = content_y + (128.5f - 27.0f) * panel_sy;
+      canvas.fill_rect(0.0f, bay_top, b.width, std::max(0.0f, b.height - bay_top));
+      // The product divider replaces the old bottom border and sits a fixed
+      // small distance above the resize grip at every window size, so a
+      // proportional resize never opens a blank band beneath it.
+      const float grip_unit = std::min(panel_sx, panel_sy);
+      const float divider_height = 0.9f * grip_unit;
+      const float divider_y = b.height - ResizeGrip::size_for_unit(grip_unit) -
+                              0.6f * grip_unit - divider_height;
+      canvas.set_fill_color(editor_canvas::Color::rgba8(189, 188, 188));
+      canvas.fill_rect(content_x + 3.5f * panel_sx, divider_y, 65.3f * panel_sx,
+                       divider_height);
+#endif
+      // These four attenurandomizer trims are product controls in both the
+      // instrument and FX. Their destinations sit below the dashed guides, so
+      // paint the names on every artwork path (including the authorized panel)
+      // after any host-routing mask has been applied.
+      paint_attenurandomizer_labels(canvas, content_x, content_y, panel_sx,
+                                    panel_sy);
+      if (std::string_view(kBeadsyPanelSourceStatus) ==
+          "independent scaffold; authorized artwork unavailable") {
+        paint_scaffold_labels(canvas, b.width, b.height);
+      }
+    };
+#if defined(BEADSY_VELLUM_EDITOR)
+    // The faceplate is a large vector drawing. Rasterize it once per size and
+    // scale into a cacheable layer and draw that on later frames. The handle
+    // is kept for the process, so a reopened editor at the same size reuses
+    // it. A canvas without layer support draws the faceplate directly.
+    {
+      const auto m = canvas.current_transform();
+      const FaceplateKey key{b.width, b.height, m.a, m.d};
+      auto &cache = faceplate_cache();
+      bool drawn = false;
+      if (!(cache.key == key) || !canvas.layer_valid(cache.layer)) {
+        canvas.invalidate_layer(cache.layer);
+        const auto opened = canvas.begin_layer({0.0f, 0.0f, b.width, b.height},
+                                               /*cacheable=*/true);
+        paint_faceplate();
+        cache = {key, canvas.end_layer()};
+        if (!opened) {
+          drawn = true;
+        } else if (!cache.layer) {
+          paint_faceplate();
+          drawn = true;
+        }
+      }
+      if (!drawn)
+        canvas.draw_layer(cache.layer);
     }
+#else
+    paint_faceplate();
+#endif
     // Standalone's retained compositor can leave small native views beneath
     // the imported faceplate. Repaint the stateful circular controls in the
     // same layer so their visible state cannot regress by host format.
@@ -2575,6 +2608,22 @@ private:
   pulp::vellum::EditorEnv &env_;
 #endif
   editor_canvas::SvgImage panel_;
+#if defined(BEADSY_VELLUM_EDITOR)
+  // The cached faceplate layer: one for the process, keyed by the editor's
+  // size and device scale.
+  struct FaceplateKey {
+    float width = 0.0f, height = 0.0f, scale_x = 0.0f, scale_y = 0.0f;
+    bool operator==(const FaceplateKey &) const = default;
+  };
+  struct FaceplateCache {
+    FaceplateKey key;
+    editor_canvas::Canvas::LayerHandle layer;
+  };
+  static FaceplateCache &faceplate_cache() {
+    static FaceplateCache cache;
+    return cache;
+  }
+#endif
   std::vector<Control> controls_;
   std::vector<editor_view::ParameterBinding> bindings_;
   SeedModeControl *seed_mode_ = nullptr;
