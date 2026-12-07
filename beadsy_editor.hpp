@@ -1360,13 +1360,12 @@ public:
 #if defined(BEADSY_VELLUM_EDITOR)
     // The faceplate is a large vector drawing. On a canvas that keeps layers
     // across frames it is rasterized once per size and scale into a cacheable
-    // layer, and later frames draw that layer. The handle is kept for the
-    // process, so a reopened editor at the same size reuses it. Any other
+    // layer, and later frames draw that layer. Any other
     // canvas, or an empty editor, paints the faceplate directly.
     if (canvas.supports(editor_canvas::CanvasCapability::retained_layer_cache) &&
         b.width > 0.0f && b.height > 0.0f) {
       const auto m = canvas.current_transform();
-      const FaceplateKey key{&canvas, b.width, b.height, m.a, m.d};
+      const FaceplateKey key{b.width, b.height, m.a, m.d};
       auto &cache = faceplate_cache();
       bool drawn_directly = false;
       if (!(cache.key == key) || !canvas.layer_valid(cache.layer)) {
@@ -2626,14 +2625,10 @@ private:
 #endif
   editor_canvas::SvgImage panel_;
 #if defined(BEADSY_VELLUM_EDITOR)
-  // The cached faceplate layer: one entry for the process, keyed by the
-  // editor's size and device scale. Editors open at different sizes at once
-  // replace each other's entry and record again; each still draws correctly.
-  // Editors paint on the main thread only, so the entry needs no lock.
+  // The cached faceplate layer of this editor, keyed by its size and device
+  // scale. A new size or scale records it again; each frame still draws
+  // correctly. Editors paint on the main thread only, so it needs no lock.
   struct FaceplateKey {
-    // The owning canvas: a layer handle is only meaningful on the canvas
-    // that sealed it, so another editor's canvas never draws this entry.
-    const void *canvas = nullptr;
     float width = 0.0f, height = 0.0f, scale_x = 0.0f, scale_y = 0.0f;
     bool operator==(const FaceplateKey &) const = default;
   };
@@ -2641,11 +2636,13 @@ private:
     FaceplateKey key;
     editor_canvas::Canvas::LayerHandle layer;
   };
-  static FaceplateCache &faceplate_cache() {
+  FaceplateCache &faceplate_cache() {
     assert(pthread_main_np() != 0);
-    static FaceplateCache cache;
-    return cache;
+    return faceplate_cache_;
   }
+  // Per editor: the renderer's layer store belongs to this editor's window,
+  // and each frame's canvas wrapper checks the handle with layer_valid().
+  FaceplateCache faceplate_cache_;
 #endif
   std::vector<Control> controls_;
   std::vector<editor_view::ParameterBinding> bindings_;
