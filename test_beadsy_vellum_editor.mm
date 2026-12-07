@@ -285,6 +285,22 @@ TEST_CASE("Meru Vellum faceplate is recorded once and drawn from its layer after
   CHECK(canvas.draws == 3);
 }
 
+TEST_CASE("Meru Vellum faceplate layer is reused by a reopened editor") {
+  Harness h;
+  LayerCountingCanvas canvas;
+  {
+    BeadsyEditor first(h.env, h.processor);
+    size_root(first, 350, 551);
+    first.paint(canvas);
+  }
+  CHECK(canvas.begins == 1);
+  BeadsyEditor reopened(h.env, h.processor);
+  size_root(reopened, 350, 551);
+  reopened.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.draws == 2);
+}
+
 TEST_CASE("Meru Vellum faceplate records again for a new size or scale") {
   Harness h;
   BeadsyEditor root(h.env, h.processor);
