@@ -1138,6 +1138,10 @@ public:
     return size;
   }
 
+  // The editor draws only 2D content (the SVG faceplate, text, rings and
+  // arcs), so the host paints it on the CPU and builds no GPU stack.
+  static bool editor_paints_on_cpu() { return true; }
+
   void editor_opened() {
 #if defined(BEADSY_UI_PROOF)
     install_ui_proof(store_, *this);
