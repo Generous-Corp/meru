@@ -21,8 +21,8 @@ jobs:
     env:
       # The released libraries link against the macOS 26 SDK.
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-      PULP_SDK_TAG: v1.214.0
-      PULP_SDK_SHA256: 1b3a37d49aa2ce1e8ba4ae5828549aa6f04756bb680e02aef82ef957773ae391
+      PULP_SDK_TAG: v1.288.0
+      PULP_SDK_SHA256: 99c86d69805fb3dc5c66dd54f37030c599927087c22d8c96f37be26fa103dade
       CMAKE_BUILD_PARALLEL_LEVEL: 3
       CTEST_PARALLEL_LEVEL: 3
     steps:
