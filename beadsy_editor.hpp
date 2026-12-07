@@ -18,8 +18,12 @@
 #endif
 
 #include <pulp/runtime/log.hpp>
+#include <cassert>
 #include <cstdlib>
 #include <chrono>
+#if defined(BEADSY_VELLUM_EDITOR)
+#include <pthread.h>
+#endif
 #include <filesystem>
 #include "beadsy_modulation_menu.hpp"
 #if defined(BEADSY_LAB_VARIANT)
@@ -1354,30 +1358,38 @@ public:
       }
     };
 #if defined(BEADSY_VELLUM_EDITOR)
-    // The faceplate is a large vector drawing. Rasterize it once per size and
-    // scale into a cacheable layer and draw that on later frames. The handle
-    // is kept for the process, so a reopened editor at the same size reuses
-    // it. A canvas without layer support draws the faceplate directly.
-    {
+    // The faceplate is a large vector drawing. On a canvas that keeps layers
+    // across frames it is rasterized once per size and scale into a cacheable
+    // layer, and later frames draw that layer. The handle is kept for the
+    // process, so a reopened editor at the same size reuses it. Any other
+    // canvas, or an empty editor, paints the faceplate directly.
+    if (canvas.supports(editor_canvas::CanvasCapability::retained_layer_cache) &&
+        b.width > 0.0f && b.height > 0.0f) {
       const auto m = canvas.current_transform();
       const FaceplateKey key{b.width, b.height, m.a, m.d};
       auto &cache = faceplate_cache();
-      bool drawn = false;
+      bool drawn_directly = false;
       if (!(cache.key == key) || !canvas.layer_valid(cache.layer)) {
         canvas.invalidate_layer(cache.layer);
-        const auto opened = canvas.begin_layer({0.0f, 0.0f, b.width, b.height},
-                                               /*cacheable=*/true);
-        paint_faceplate();
-        cache = {key, canvas.end_layer()};
-        if (!opened) {
-          drawn = true;
-        } else if (!cache.layer) {
+        cache = {};
+        // A begin_layer that fails opens nothing, so there is no end_layer to
+        // call. A layer that cannot be sealed is dropped. Either way the
+        // faceplate is painted directly this frame and recorded again on the
+        // next.
+        if (canvas.begin_layer({0.0f, 0.0f, b.width, b.height}, /*cacheable=*/true)) {
           paint_faceplate();
-          drawn = true;
+          if (const auto sealed = canvas.end_layer())
+            cache = {key, sealed};
+        }
+        if (!cache.layer) {
+          paint_faceplate();
+          drawn_directly = true;
         }
       }
-      if (!drawn)
+      if (!drawn_directly)
         canvas.draw_layer(cache.layer);
+    } else {
+      paint_faceplate();
     }
 #else
     paint_faceplate();
@@ -2609,8 +2621,10 @@ private:
 #endif
   editor_canvas::SvgImage panel_;
 #if defined(BEADSY_VELLUM_EDITOR)
-  // The cached faceplate layer: one for the process, keyed by the editor's
-  // size and device scale.
+  // The cached faceplate layer: one entry for the process, keyed by the
+  // editor's size and device scale. Editors open at different sizes at once
+  // replace each other's entry and record again; each still draws correctly.
+  // Editors paint on the main thread only, so the entry needs no lock.
   struct FaceplateKey {
     float width = 0.0f, height = 0.0f, scale_x = 0.0f, scale_y = 0.0f;
     bool operator==(const FaceplateKey &) const = default;
@@ -2620,6 +2634,7 @@ private:
     editor_canvas::Canvas::LayerHandle layer;
   };
   static FaceplateCache &faceplate_cache() {
+    assert(pthread_main_np() != 0);
     static FaceplateCache cache;
     return cache;
   }

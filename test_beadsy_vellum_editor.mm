@@ -1,4 +1,5 @@
 #include <pulp-vellum/editor-packages/BeadsyVellumEditor.hpp>
+#include <vellum/canvas/recording_canvas.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -222,4 +223,107 @@ TEST_CASE("Meru Vellum panel paints on the CPU without a GPU device") {
   const auto png = host->capture_back_buffer_png();
   REQUIRE(png.size() > 1000);
   write_panel_capture("vellum-cpu", png);
+}
+
+namespace {
+// A recording canvas that keeps layers across frames, like the plug-in host's
+// CPU canvas, and counts the layer calls the editor makes. `fail_begin` makes
+// begin_layer fail the way an out-of-memory offscreen does: it opens nothing.
+struct LayerCountingCanvas final : ::vellum::canvas::RecordingCanvas {
+  bool fail_begin = false;
+  int begins = 0, ends = 0, draws = 0;
+  bool supports(::vellum::canvas::CanvasCapability c) const override {
+    return c == ::vellum::canvas::CanvasCapability::retained_layer_cache ||
+           RecordingCanvas::supports(c);
+  }
+  LayerHandle begin_layer(::vellum::canvas::Rect2D bounds, bool cacheable) override {
+    ++begins;
+    if (fail_begin)
+      return {};
+    return RecordingCanvas::begin_layer(bounds, cacheable);
+  }
+  LayerHandle end_layer() override {
+    ++ends;
+    return RecordingCanvas::end_layer();
+  }
+  void draw_layer(LayerHandle layer, float alpha, BlendMode mode) override {
+    ++draws;
+    RecordingCanvas::draw_layer(layer, alpha, mode);
+  }
+};
+
+void size_root(BeadsyEditor &root, float width, float height) {
+  root.set_bounds({0, 0, width, height});
+  root.layout_children();
+}
+
+// Commands an ordinary canvas records for one frame of the editor's own paint.
+size_t direct_paint_commands(Harness &h, float width, float height) {
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, width, height);
+  ::vellum::canvas::RecordingCanvas plain;
+  root.paint(plain);
+  return plain.command_count();
+}
+} // namespace
+
+TEST_CASE("Meru Vellum faceplate is recorded once and drawn from its layer after") {
+  Harness h;
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  LayerCountingCanvas canvas;
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.ends == 1);
+  CHECK(canvas.draws == 1);
+  root.paint(canvas);
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.draws == 3);
+}
+
+TEST_CASE("Meru Vellum faceplate records again for a new size or scale") {
+  Harness h;
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  LayerCountingCanvas canvas;
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  size_root(root, 420, 661);
+  root.paint(canvas);
+  CHECK(canvas.begins == 2);
+  canvas.save();
+  canvas.scale(2.0f, 2.0f);
+  root.paint(canvas);
+  canvas.restore();
+  CHECK(canvas.begins == 3);
+}
+
+TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot open") {
+  Harness h;
+  const size_t direct = direct_paint_commands(h, 350, 551);
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  LayerCountingCanvas canvas;
+  canvas.fail_begin = true;
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.ends == 0);
+  CHECK(canvas.draws == 0);
+  // Retiring a layer an earlier case left in the process cache records one
+  // invalidate command; nothing else may differ from a direct paint.
+  CHECK(canvas.command_count() -
+            canvas.count(::vellum::canvas::DrawCommand::Type::invalidate_layer) ==
+        direct);
+}
+
+TEST_CASE("Meru Vellum faceplate is painted directly on a canvas without retained layers") {
+  Harness h;
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  ::vellum::canvas::RecordingCanvas plain;
+  root.paint(plain);
+  CHECK(plain.count(::vellum::canvas::DrawCommand::Type::begin_layer) == 0);
+  CHECK(plain.count(::vellum::canvas::DrawCommand::Type::draw_layer) == 0);
+  CHECK(plain.command_count() > 100);
 }
