@@ -283,6 +283,7 @@ struct LayerCountingCanvas final : ::vellum::canvas::RecordingCanvas {
   bool fail_begin = false;
   bool fail_end = false;
   int begins = 0, ends = 0, draws = 0;
+  LayerHandle last_sealed;
   std::vector<bool> null_begins;
   bool supports(::vellum::canvas::CanvasCapability c) const override {
     return c == ::vellum::canvas::CanvasCapability::retained_layer_cache ||
@@ -308,7 +309,10 @@ struct LayerCountingCanvas final : ::vellum::canvas::RecordingCanvas {
       return {};
     }
     const auto sealed = RecordingCanvas::end_layer();
-    return fail_end ? LayerHandle{} : sealed;
+    if (fail_end)
+      return {};
+    last_sealed = sealed;
+    return sealed;
   }
   void draw_layer(LayerHandle layer, float alpha, BlendMode mode) override {
     ++draws;
@@ -329,13 +333,35 @@ size_t direct_paint_commands(Harness &h, float width, float height) {
   root.paint(plain);
   return plain.command_count();
 }
+
+// Paints one frame at a size no case uses, so each case starts with nothing
+// cached and no size pending in the process-wide faceplate cache.
+void forget_faceplate(Harness &h) {
+  BeadsyEditor other(h.env, h.processor);
+  size_root(other, 123, 456);
+  LayerCountingCanvas scratch;
+  other.paint(scratch);
+}
+
+// The first frame at a new size paints the faceplate directly; paint it on a
+// scratch canvas so a case's own canvas sees only the frames after it.
+void paint_first_frame(BeadsyEditor &root) {
+  LayerCountingCanvas scratch;
+  root.paint(scratch);
+  CHECK(scratch.begins == 0);
+}
 } // namespace
 
-TEST_CASE("Meru Vellum faceplate is recorded once and drawn from its layer after") {
+TEST_CASE("Meru Vellum faceplate is recorded on the second frame at a size and drawn from its layer after") {
   Harness h;
+  forget_faceplate(h);
   BeadsyEditor root(h.env, h.processor);
   size_root(root, 350, 551);
   LayerCountingCanvas canvas;
+  // The first frame of an open paints directly: no recording on its path.
+  root.paint(canvas);
+  CHECK(canvas.begins == 0);
+  CHECK(canvas.draws == 0);
   root.paint(canvas);
   CHECK(canvas.begins == 1);
   CHECK(canvas.ends == 1);
@@ -346,56 +372,128 @@ TEST_CASE("Meru Vellum faceplate is recorded once and drawn from its layer after
   CHECK(canvas.draws == 3);
 }
 
+TEST_CASE("Meru Vellum faceplate records no layer during a live resize") {
+  Harness h;
+  forget_faceplate(h);
+  BeadsyEditor root(h.env, h.processor);
+  LayerCountingCanvas canvas;
+  for (int i = 0; i < 31; ++i) {
+    size_root(root, 350.0f + 4.0f * static_cast<float>(i), 551.0f + 6.0f * static_cast<float>(i));
+    root.paint(canvas);
+  }
+  CHECK(canvas.begins == 0);
+  CHECK(canvas.draws == 0);
+  // Once the size holds, the layer is recorded once.
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.draws == 2);
+}
+
 TEST_CASE("Meru Vellum faceplate layer is reused by a reopened editor") {
   Harness h;
+  forget_faceplate(h);
   LayerCountingCanvas canvas;
   {
     BeadsyEditor first(h.env, h.processor);
     size_root(first, 350, 551);
+    first.paint(canvas);
     first.paint(canvas);
   }
   CHECK(canvas.begins == 1);
   BeadsyEditor reopened(h.env, h.processor);
   size_root(reopened, 350, 551);
   reopened.paint(canvas);
+  // The reopened editor's first frame draws the cached layer.
   CHECK(canvas.begins == 1);
   CHECK(canvas.draws == 2);
 }
 
-TEST_CASE("Meru Vellum faceplate records again for a new size or scale") {
+TEST_CASE("Meru Vellum faceplate records again once a new size or scale holds") {
   Harness h;
+  forget_faceplate(h);
   BeadsyEditor root(h.env, h.processor);
   size_root(root, 350, 551);
   LayerCountingCanvas canvas;
   root.paint(canvas);
+  root.paint(canvas);
   CHECK(canvas.begins == 1);
   size_root(root, 420, 661);
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
   root.paint(canvas);
   CHECK(canvas.begins == 2);
   canvas.save();
   canvas.scale(2.0f, 2.0f);
   root.paint(canvas);
+  CHECK(canvas.begins == 2);
+  root.paint(canvas);
   canvas.restore();
   CHECK(canvas.begins == 3);
 }
 
+TEST_CASE("Meru Vellum faceplate records nothing while two sizes alternate") {
+  Harness h;
+  forget_faceplate(h);
+  BeadsyEditor small(h.env, h.processor), large(h.env, h.processor);
+  size_root(small, 350, 551);
+  size_root(large, 420, 661);
+  LayerCountingCanvas canvas;
+  for (int i = 0; i < 4; ++i) {
+    small.paint(canvas);
+    large.paint(canvas);
+  }
+  // Each frame is a miss at a size other than the last miss's.
+  CHECK(canvas.begins == 0);
+  CHECK(canvas.draws == 0);
+  large.paint(canvas);
+  CHECK(canvas.begins == 1);
+}
+
+TEST_CASE("Meru Vellum faceplate records again after the canvas drops its layer") {
+  Harness h;
+  forget_faceplate(h);
+  BeadsyEditor root(h.env, h.processor);
+  size_root(root, 350, 551);
+  LayerCountingCanvas canvas;
+  root.paint(canvas);
+  root.paint(canvas);
+  REQUIRE(canvas.begins == 1);
+  REQUIRE(canvas.layer_valid(canvas.last_sealed));
+  // The canvas drops the layer, as a device loss or cache eviction would.
+  canvas.invalidate_layer(canvas.last_sealed);
+  root.paint(canvas);
+  CHECK(canvas.begins == 1);
+  CHECK(canvas.draws == 1);
+  root.paint(canvas);
+  CHECK(canvas.begins == 2);
+  CHECK(canvas.draws == 2);
+}
+
 TEST_CASE("Meru Vellum faceplate layer is never drawn on another canvas") {
   Harness h;
+  forget_faceplate(h);
   BeadsyEditor root(h.env, h.processor);
   size_root(root, 350, 551);
   LayerCountingCanvas first, second;
   root.paint(first);
-  root.paint(second);
+  root.paint(first);
   CHECK(first.begins == 1);
+  root.paint(second);
+  CHECK(second.draws == 0);
+  root.paint(second);
   CHECK(second.begins == 1);
   CHECK(second.draws == 1);
 }
 
 TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot open") {
   Harness h;
+  forget_faceplate(h);
   const size_t direct = direct_paint_commands(h, 350, 551);
   BeadsyEditor root(h.env, h.processor);
   size_root(root, 350, 551);
+  paint_first_frame(root);
   LayerCountingCanvas canvas;
   canvas.fail_begin = true;
   const int depth = canvas.save_count();
@@ -408,9 +506,8 @@ TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot 
   // canvas's begin_layer saved.
   CHECK(canvas.ends == 1);
   CHECK(canvas.draws == 0);
-  // Retiring a layer an earlier case left in the process cache records one
-  // invalidate command, and the null begin's save, clip and restore record
-  // three more; nothing else may differ from a direct paint.
+  // The null begin's save, clip and restore record three commands; nothing
+  // else may differ from a direct paint.
   CHECK(canvas.command_count() -
             canvas.count(::vellum::canvas::DrawCommand::Type::invalidate_layer) ==
         direct + 3);
@@ -418,36 +515,36 @@ TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot 
 
 TEST_CASE("Meru Vellum faceplate is painted directly, once, when a layer cannot seal") {
   Harness h;
+  forget_faceplate(h);
   const size_t direct = direct_paint_commands(h, 350, 551);
   BeadsyEditor root(h.env, h.processor);
   size_root(root, 350, 551);
+  paint_first_frame(root);
   LayerCountingCanvas canvas;
   canvas.fail_end = true;
   root.paint(canvas);
   CHECK(canvas.begins == 1);
   CHECK(canvas.ends == 1);
   CHECK(canvas.draws == 0);
-  // What reached the destination is everything recorded after the layer
-  // closed: the direct faceplate paint and the rest of the frame, exactly one
-  // direct paint's worth. The faceplate drawn into the unsealed layer never
-  // reaches it.
+  // What reached the destination is everything recorded outside the layer:
+  // the direct faceplate paint and the rest of the frame, exactly one direct
+  // paint's worth. The faceplate drawn into the unsealed layer never reaches
+  // it.
   const auto &cmds = canvas.commands();
-  size_t closed = cmds.size();
-  for (size_t i = 0; i < cmds.size(); ++i)
+  size_t opened = cmds.size(), closed = cmds.size();
+  for (size_t i = 0; i < cmds.size(); ++i) {
+    if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::begin_layer && opened == cmds.size())
+      opened = i;
     if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::end_layer)
       closed = i;
+  }
+  REQUIRE(opened < closed);
   REQUIRE(closed < cmds.size());
   size_t retires = 0;
-  for (size_t i = 0; i < closed; ++i)
+  for (size_t i = 0; i < opened; ++i)
     if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::invalidate_layer)
       ++retires;
-  const size_t before_layer = [&] {
-    for (size_t i = 0; i < cmds.size(); ++i)
-      if (cmds[i].type == ::vellum::canvas::DrawCommand::Type::begin_layer)
-        return i;
-    return cmds.size();
-  }();
-  CHECK(before_layer - retires + (cmds.size() - closed - 1) == direct);
+  CHECK(opened - retires + (cmds.size() - closed - 1) == direct);
   // Nothing was cached, so the next frame tries the layer again.
   canvas.fail_end = false;
   root.paint(canvas);
