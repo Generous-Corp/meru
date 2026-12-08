@@ -1369,9 +1369,22 @@ public:
       const FaceplateKey key{b.width, b.height, m.a, m.d};
       auto &cache = faceplate_cache();
       bool drawn_directly = false;
-      if (!(cache.key == key) || !canvas.layer_valid(cache.layer)) {
+      const bool miss = !(cache.key == key) || !canvas.layer_valid(cache.layer);
+      if (miss && !(cache.pending == key)) {
+        // A miss at a size or scale other than the last miss's is painted
+        // directly and only remembered. During a live resize every frame
+        // is a new size, so no layer is recorded and dropped per frame; the
+        // first frame of an open pays no recording either. The layer is
+        // recorded when the next miss is at the same size and scale.
         canvas.invalidate_layer(cache.layer);
         cache = {};
+        cache.pending = key;
+        paint_faceplate();
+        drawn_directly = true;
+      } else if (miss) {
+        canvas.invalidate_layer(cache.layer);
+        cache = {};
+        cache.pending = key;
         // A null begin_layer handle still pairs with end_layer: the base
         // canvas saves state and clips before returning it, and its
         // end_layer restores, so the faceplate is then painted straight
@@ -2632,8 +2645,9 @@ private:
   // process-wide and never reused, so a handle sealed in another store (a GPU
   // window's own store, or a CPU store this canvas does not use) reads as not
   // valid and the faceplate is recorded again; it never resolves to other
-  // pixels. Editors at different sizes replace each other's entry and record
-  // again. Editors paint on the main thread only, so it needs no lock.
+  // pixels. Editors painting at different sizes in turn replace each other's
+  // pending size, so neither records and both paint directly. Editors paint on
+  // the main thread only, so it needs no lock.
   struct FaceplateKey {
     float width = 0.0f, height = 0.0f, scale_x = 0.0f, scale_y = 0.0f;
     bool operator==(const FaceplateKey &) const = default;
@@ -2641,6 +2655,8 @@ private:
   struct FaceplateCache {
     FaceplateKey key;
     editor_canvas::Canvas::LayerHandle layer;
+    // The size and scale the previous miss painted directly.
+    FaceplateKey pending;
   };
   static FaceplateCache &faceplate_cache() {
     assert(pthread_main_np() != 0);
